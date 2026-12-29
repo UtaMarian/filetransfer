@@ -1,0 +1,15 @@
+target/
+dist/
+*.wixpdb
+.wix/
+.gradle/
+local.properties
+*.jks
+*.keystore
+keystore.properties
+.kotlin/
+android/app/build/
+android/build/
+android/app/src/main/jniLibs/
+# Private signing key: keep a backup, never publish it.
+android/signing/

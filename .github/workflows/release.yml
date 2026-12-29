@@ -1,0 +1,118 @@
+# Publishes the installers. Runs when a version tag such as v1.1.0 is pushed, or by hand
+# for an existing tag (Actions > Release > Run workflow), which replaces its files.
+name: Release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag, for example v1.1.0
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
+          persist-credentials: false
+      - name: The tag must match the version in Cargo.toml
+        shell: pwsh
+        run: |
+          $v = [regex]::Match((Get-Content Cargo.toml -Raw), '(?m)^version = "([\d.]+)"').Groups[1].Value
+          if ("v$v" -ne $env:TAG) { throw "Cargo.toml says $v but the tag is $env:TAG" }
+      - run: rustup update stable --no-self-update
+      - run: cargo test --locked -p ft-core
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
+          persist-credentials: false
+      - run: rustup update stable --no-self-update
+      - run: dotnet tool install --global wix --version 5.0.2
+      - shell: pwsh
+        run: ./installer/build.ps1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: dist/*.msi
+          if-no-files-found: error
+
+  android:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      HAS_KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' && secrets.ANDROID_KEYSTORE_PASSWORD != '' }}
+    steps:
+      - name: Signing key missing
+        if: env.HAS_KEY != 'true'
+        run: echo "::warning::No APK was built. Add the secrets ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD, then run this workflow again for the same tag."
+      - uses: actions/checkout@v7
+        if: env.HAS_KEY == 'true'
+        with:
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
+          persist-credentials: false
+      - name: Build
+        if: env.HAS_KEY == 'true'
+        shell: pwsh
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          rustup update stable --no-self-update
+          rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+          $env:JAVA_HOME = $env:JAVA_HOME_17_X64
+          "ndk;28.2.13676358", "platforms;android-36", "build-tools;35.0.0" | Set-Content "$env:RUNNER_TEMP/packages.txt"
+          & "$env:ANDROID_HOME\cmdline-tools\latest\bin\sdkmanager.bat" "--package_file=$env:RUNNER_TEMP/packages.txt" | Select-Object -Last 3
+          New-Item -ItemType Directory -Force android/signing | Out-Null
+          [IO.File]::WriteAllBytes("$PWD/android/signing/release.jks", [Convert]::FromBase64String($env:KEYSTORE))
+          [IO.File]::WriteAllText("$PWD/android/signing/keystore.properties", "password=$env:PASSWORD`n")
+          ./android/build.ps1 -Tools ''
+      - uses: actions/upload-artifact@v7
+        if: env.HAS_KEY == 'true'
+        with:
+          name: android
+          path: dist/*.apk
+          if-no-files-found: error
+
+  publish:
+    needs: [test, windows, android]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: files
+          merge-multiple: true
+      - name: Publish
+        run: |
+          cd files
+          sha256sum FileTransfer-* | tee SHA256SUMS.txt
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --verify-tag --title "FileTransfer ${TAG#v}" --generate-notes --notes \
+          "**Windows 10/11 (64-bit):** the \`.msi\` file. It is not code-signed, so Windows may show an \"unknown publisher\" warning.
+          **Android 10+:** the \`.apk\` file, when listed below.
+          "
+          fi
+          gh release upload "$TAG" --clobber ./*

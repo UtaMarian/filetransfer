@@ -1,0 +1,36 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui"
+     xmlns:fw="http://wixtoolset.org/schemas/v4/wxs/firewall">
+  <Package Name="FileTransfer" Manufacturer="FileTransfer" Version="$(Version)"
+           UpgradeCode="7B0E0C62-52B1-4C0F-9E0E-3E0A5C1D7F43" Scope="perMachine" Compressed="yes">
+    <MajorUpgrade DowngradeErrorMessage="A newer version of FileTransfer is already installed." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+    <Launch Condition="VersionNT64" Message="FileTransfer needs 64-bit Windows 10 or 11." />
+
+    <Icon Id="AppIcon.exe" SourceFile="app.ico" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon.exe" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="FileTransfer" />
+    </StandardDirectory>
+
+    <Feature Id="Main">
+      <Component Directory="INSTALLFOLDER">
+        <File Id="AppExe" Source="$(BinDir)\filetransfer.exe" KeyPath="yes">
+          <Shortcut Id="StartMenu" Name="FileTransfer" Directory="ProgramMenuFolder" WorkingDirectory="INSTALLFOLDER" Icon="AppIcon.exe" Advertise="yes" />
+          <Shortcut Id="Desktop" Name="FileTransfer" Directory="DesktopFolder" WorkingDirectory="INSTALLFOLDER" Icon="AppIcon.exe" Advertise="yes" />
+        </File>
+        <!-- "all" profiles: a cable between two PCs counts as a public network in Windows. -->
+        <fw:FirewallException Id="FwTcp" Name="FileTransfer (TCP)" Program="[#AppExe]" Protocol="tcp" Scope="localSubnet" Profile="all" />
+        <fw:FirewallException Id="FwUdp" Name="FileTransfer (UDP)" Program="[#AppExe]" Protocol="udp" Scope="localSubnet" Profile="all" />
+      </Component>
+    </Feature>
+
+    <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
+    <UI>
+      <!-- Skip the licence page. -->
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="InstallDirDlg" Order="2" />
+      <Publish Dialog="InstallDirDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="2" />
+    </UI>
+  </Package>
+</Wix>

@@ -1,0 +1,23 @@
+[package]
+name = "ft-core"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+blake3 = "1.8.9"
+getrandom = "0.4.4"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+snow = { version = "0.10.3", features = ["ring-accelerated"] }
+socket2 = { version = "0.6.7", features = ["all"] }
+spake2 = "0.4.0"
+walkdir = "3.1.1"
+
+[dev-dependencies]
+blake3 = "1.8.9"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Power", "Win32_Networking_WinSock", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_NetworkManagement_WiFi", "Win32_Devices_Bluetooth", "Win32_System_Com", "Devices_WiFiDirect", "Devices_Enumeration", "Foundation", "Security_Credentials", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging", "Win32_Security"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
